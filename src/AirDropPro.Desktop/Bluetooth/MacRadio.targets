@@ -1,0 +1,20 @@
+<Project>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX')) and ('$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('osx')))">
+    <MacRadioSources>$(MSBuildThisFileDirectory)Native/</MacRadioSources>
+    <MacRadioIntermediate>$(BaseIntermediateOutputPath)bluetooth/$(Configuration)/$(RuntimeIdentifier)/</MacRadioIntermediate>
+    <MacRadioExecutable>$(MacRadioIntermediate)AirDropPro.BluetoothHost</MacRadioExecutable>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(MacRadioExecutable)' != ''">
+    <None Include="$(MacRadioExecutable)" Link="AirDropPro.BluetoothHost" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="CompileMacRadioHost" BeforeTargets="PrepareForBuild"
+          Condition="'$(MacRadioExecutable)' != ''"
+          Inputs="$(MacRadioSources)RadioHost.m;$(MacRadioSources)Info.plist;$(MSBuildThisFileFullPath)" Outputs="$(MacRadioExecutable)">
+    <MakeDir Directories="$(MacRadioIntermediate)" />
+    <Exec Command="/usr/bin/xcrun --sdk macosx clang -Os -Wall -Wextra -fobjc-arc -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -framework Foundation -framework IOBluetooth -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker &quot;$(MacRadioSources)Info.plist&quot; &quot;$(MacRadioSources)RadioHost.m&quot; -o &quot;$(MacRadioExecutable).tmp&quot;" />
+    <Exec Command="/usr/bin/codesign --force --sign - --identifier com.airdroppro.bluetooth-host &quot;$(MacRadioExecutable).tmp&quot;" />
+    <Move SourceFiles="$(MacRadioExecutable).tmp" DestinationFiles="$(MacRadioExecutable)" />
+  </Target>
+</Project>

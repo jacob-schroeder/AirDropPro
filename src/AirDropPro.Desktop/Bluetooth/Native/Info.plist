@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.airdroppro.bluetooth-host</string>
+  <key>CFBundleName</key><string>AirDropPro Bluetooth</string>
+  <key>CFBundleExecutable</key><string>AirDropPro.BluetoothHost</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>AirDropPro uses Bluetooth to send and receive files with your paired laptop.</string>
+  <key>NSBluetoothPeripheralUsageDescription</key><string>AirDropPro listens for your paired laptop to exchange files.</string>
+</dict>
+</plist>

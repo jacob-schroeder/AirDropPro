@@ -13,4 +13,5 @@
     <ProjectReference Include="../AirDropPro.Core/AirDropPro.Core.csproj" />
     <AvaloniaResource Include="Assets/AirDropPro.ico" />
   </ItemGroup>
+  <Import Project="Bluetooth/MacRadio.targets" />
 </Project>

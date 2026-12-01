@@ -1,10 +1,10 @@
 # AirDropPro
 
-Drop files from Finder or File Explorer onto AirDropPro. Choose **Wi-Fi** for automatic transfers to a paired laptop, or **Bluetooth** to send through the operating system's Bluetooth file-transfer tool. Bluetooth works without a local IP address.
+Drop files from Finder or File Explorer onto AirDropPro. Both **Bluetooth** and **Wi-Fi** can automatically receive files from a laptop you have paired with AirDropPro. Close the window to keep receiving in the Mac menu bar or Windows system tray. Files arrive in the receiving user's Downloads folder.
 
 ## Build and run
 
-Install the [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) on each computer. Choose Arm64 for an Apple silicon Mac and the architecture of your Windows laptop. Copy the source directory to each computer and run these commands from the directory containing `AirDropPro.sln`.
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) on each computer. Choose Arm64 for an Apple silicon Mac and the architecture of your Windows laptop. Building on macOS also requires Apple's Command Line Tools for the native Bluetooth helper. If they are missing, run `xcode-select --install` once and finish the installer. Run these commands from the directory containing `AirDropPro.sln`.
 
 ```sh
 dotnet build AirDropPro.sln -c Release
@@ -13,9 +13,23 @@ dotnet run --project src/AirDropPro.Desktop -c Release --no-build
 
 You can also open the solution in a .NET 10-compatible IDE and run `AirDropPro.Desktop`. The first build restores the Avalonia and test packages from NuGet.
 
-## Try Bluetooth while the VPN is connected
+## Automatic Bluetooth transfers
 
-1. Select **Bluetooth** in AirDropPro on both laptops. Open Bluetooth settings and pair the Mac and the Windows PC with each other. Confirm the operating systems' pairing prompt. The Wi-Fi host address and AirDropPro's Wi-Fi comparison code apply only to Wi-Fi.
+1. Pair the two laptops with each other in the operating systems' Bluetooth settings. Open **Bluetooth** in AirDropPro on both laptops.
+2. On the Mac, click **Listen for Windows**. Allow Bluetooth access if macOS asks.
+3. On Windows, select the paired Mac and click **Connect to Mac**. If it was paired while the list was open, refresh the list.
+4. Compare the codes in the two AirDropPro windows and click **Codes match** on both.
+5. Drop a small file on either window. Its partner saves it directly to Downloads. Close the receiving window and send another file to verify background delivery.
+
+After that first pairing, the apps remember each other and reconnect when both are running. Windows initiates a Bluetooth Classic RFCOMM connection to the Mac, and both laptops use that connection to send. AirDropPro verifies the pinned device certificates over TLS before accepting files. A sender sees a receipt after the receiver saves the file. Duplicate filenames get a suffix such as `report (1).pdf`.
+
+To stop receiving, quit AirDropPro from its tray or menu-bar icon. To remove the remembered Bluetooth pairing, use **Unpair…** in the Bluetooth tab on both machines. Relaunch the app after login to resume receiving with an existing pairing. The VPN can stay connected throughout. Both machines need Bluetooth Classic and permission to use the AirDropPro Bluetooth service. Its service UUID is `28eb2fa5-32a4-4c62-947b-ef8c4ad52291`. A managed laptop may restrict Bluetooth services. [Windows Bluetooth service policy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-bluetooth)
+
+If Windows lists the Mac but cannot connect, check that both machines have this version of AirDropPro, the Mac is awake and listening in the **Bluetooth** tab, and macOS has granted Bluetooth access to the app or its launching terminal. The **System transfer** tab uses a different Bluetooth service.
+
+## Use the system Bluetooth file-transfer tools
+
+1. Select **System transfer** in AirDropPro on both laptops. Open Bluetooth settings and pair the Mac and the Windows PC with each other. Confirm the operating systems' pairing prompt.
 2. Prepare the receiver before dropping files on the sender. For the first test, use a small text file.
 
 | Direction | Prepare the receiver | Send |
@@ -54,4 +68,4 @@ If the Mac's address changes, use **Unpair…** on both devices and pair again w
 dotnet test AirDropPro.sln -c Release
 ```
 
-The transfer tests use temporary identities and Downloads directories with real TLS connections over loopback.
+The tests use temporary identities and Downloads directories. They exercise TLS over TCP and over a non-IP duplex pipe, including initial approval, automatic delivery, reconnecting, and unpairing. The pipe test does not require Bluetooth hardware.

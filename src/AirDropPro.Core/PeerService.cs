@@ -13,6 +13,7 @@ public sealed class PeerService : IAsyncDisposable
     private readonly string _downloads;
     private readonly string _deviceName;
     private readonly int _port;
+    private readonly IPeerStreamTransport? _transport;
     private readonly object _sync = new();
     private readonly SemaphoreSlim _lifecycle = new(1);
     private SavedPeer? _peer;
@@ -23,13 +24,15 @@ public sealed class PeerService : IAsyncDisposable
     private string? _candidate;
     private bool _connected;
 
-    public PeerService(PeerStore store, string downloadsDirectory, string? deviceName = null, int port = DefaultPort)
+    public PeerService(PeerStore store, string downloadsDirectory, string? deviceName = null,
+        int port = DefaultPort, IPeerStreamTransport? transport = null)
     {
         _store = store;
         _peer = store.Load();
         _downloads = downloadsDirectory;
         _deviceName = deviceName ?? Environment.MachineName;
         _port = port;
+        _transport = transport;
     }
 
     public event Action? Changed;
@@ -41,6 +44,7 @@ public sealed class PeerService : IAsyncDisposable
     public bool Connected { get { lock (_sync) return _connected; } }
     public bool CanSend => Connected;
     public int ListeningPort { get { lock (_sync) return _run?.BoundPort ?? 0; } }
+    public bool IsHosting { get { lock (_sync) return _run is { Address: null }; } }
 
     public async Task StartAsync(CancellationToken ct = default)
     {
@@ -58,7 +62,7 @@ public sealed class PeerService : IAsyncDisposable
     public Task JoinAsync(string address)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
-        ParseEndpoint(address);
+        if (_transport is null) ParseEndpoint(address);
         return BeginSetupAsync(address.Trim());
     }
 
@@ -82,7 +86,7 @@ public sealed class PeerService : IAsyncDisposable
     private Run Begin(string? address, bool reconnect)
     {
         var run = new Run(address);
-        if (address is null)
+        if (address is null && _transport is null)
         {
             run.Listener = new TcpListener(IPAddress.Any, _port);
             run.Listener.Start(4);
@@ -170,14 +174,19 @@ public sealed class PeerService : IAsyncDisposable
     private async Task RunAsync(Run run, bool reconnect)
     {
         var ct = run.Stop.Token;
+        int retrySeconds = 3;
         try
         {
             while (!ct.IsCancellationRequested)
             {
+                bool opened = false;
                 try
                 {
-                    using var tcp = await OpenSocketAsync(run, ct).ConfigureAwait(false);
-                    await UseSocketAsync(tcp, run, ct).ConfigureAwait(false);
+                    using var stream = await OpenStreamAsync(run, ct).ConfigureAwait(false);
+                    opened = true;
+                    retrySeconds = 3;
+                    using var abortOnStop = ct.Register(stream.Dispose);
+                    await UseStreamAsync(stream, run, ct).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
@@ -198,9 +207,21 @@ public sealed class PeerService : IAsyncDisposable
                         run.Initialized.TrySetException(ex);
                         return;
                     }
+                    // A missing radio or denied permission on first setup requires user action.
+                    if (_transport is not null && !opened && !reconnect)
+                    {
+                        lock (_sync)
+                            if (_run == run) _status = $"{FriendlyError(ex)} Cancel pairing and try again.";
+                        Changed?.Invoke();
+                        return;
+                    }
                 }
-                if (run.Address is not null)
-                    await Task.Delay(TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
+                if (run.Address is not null || _transport is not null)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(retrySeconds), ct).ConfigureAwait(false);
+                    if (_transport is not null && !opened)
+                        retrySeconds = Math.Min(30, retrySeconds * 2);
+                }
             }
         }
         catch (Exception) when (ct.IsCancellationRequested) { }
@@ -214,19 +235,30 @@ public sealed class PeerService : IAsyncDisposable
         _ => ex.Message
     };
 
-    private static async Task<TcpClient> OpenSocketAsync(Run run, CancellationToken ct)
+    private async Task<Stream> OpenStreamAsync(Run run, CancellationToken ct)
     {
-        if (run.Listener is not null)
-            return await run.Listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+        if (_transport is not null)
+        {
+            if (run.Address is null) return await _transport.AcceptAsync(ct).ConfigureAwait(false);
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            attempt.CancelAfter(TimeSpan.FromSeconds(25));
+            return await _transport.ConnectAsync(run.Address, attempt.Token).ConfigureAwait(false);
+        }
 
-        var (host, port) = ParseEndpoint(run.Address!);
-        var client = new TcpClient();
+        var client = run.Listener is null ? new TcpClient() :
+            await run.Listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(8));
-            await client.ConnectAsync(host, port, timeout.Token).ConfigureAwait(false);
-            return client;
+            if (run.Listener is null)
+            {
+                var (host, port) = ParseEndpoint(run.Address!);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(8));
+                await client.ConnectAsync(host, port, timeout.Token).ConfigureAwait(false);
+            }
+            client.NoDelay = true;
+            ConfigureKeepAlive(client.Client);
+            return client.GetStream(); // The NetworkStream owns the connected socket.
         }
         catch { client.Dispose(); throw; }
     }
@@ -241,10 +273,8 @@ public sealed class PeerService : IAsyncDisposable
         return (uri.IdnHost, uri.Port < 0 ? DefaultPort : uri.Port);
     }
 
-    private async Task UseSocketAsync(TcpClient tcp, Run run, CancellationToken ct)
+    private async Task UseStreamAsync(Stream stream, Run run, CancellationToken ct)
     {
-        tcp.NoDelay = true;
-        ConfigureKeepAlive(tcp.Client);
         SavedPeer? known;
         lock (_sync) known = _peer;
         var local = _store.Certificate;
@@ -252,10 +282,10 @@ public sealed class PeerService : IAsyncDisposable
             certificate is not null && (known is null || string.Equals(known.Fingerprint,
                 certificate.GetCertHashString(HashAlgorithmName.SHA256), StringComparison.OrdinalIgnoreCase));
 
-        using var tls = new SslStream(tcp.GetStream(), false, Validate);
+        using var tls = new SslStream(stream, leaveInnerStreamOpen: true, Validate);
         using var setup = CancellationTokenSource.CreateLinkedTokenSource(ct);
         setup.CancelAfter(TimeSpan.FromSeconds(15));
-        bool host = run.Listener is not null;
+        bool host = run.Address is null;
         if (host)
             await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
             {
@@ -277,7 +307,7 @@ public sealed class PeerService : IAsyncDisposable
         var remotePin = tls.RemoteCertificate.GetCertHashString(HashAlgorithmName.SHA256);
         if (known is not null && !string.Equals(known.Fingerprint, remotePin, StringComparison.OrdinalIgnoreCase))
             throw new IOException("The other laptop’s identity does not match the saved pairing.");
-        using var connection = new Connection(tcp, tls, _downloads, ct);
+        using var connection = new Connection(stream, tls, _downloads, ct);
         var remote = await connection.HelloAsync(_deviceName, local.GetCertHashString(HashAlgorithmName.SHA256),
             remotePin, known is not null, host, setup.Token).ConfigureAwait(false);
         if (remote.Remembered != (known is not null))

@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="AirDropPro.Desktop.MainWindow" Title="AirDropPro" Width="480" Height="480"
+        x:Class="AirDropPro.Desktop.MainWindow" Title="AirDropPro" Width="480" Height="510"
         MinWidth="380" MinHeight="340" FontFamily="fonts:Inter#Inter"
         Icon="/Assets/AirDropPro.ico" WindowStartupLocation="CenterScreen" DragDrop.AllowDrop="True">
   <Window.Styles>
@@ -41,6 +41,7 @@
       <TabStrip Name="TransportSelector" SelectedIndex="0" AutomationProperties.Name="Transfer method">
         <TabStripItem Content="Wi-Fi" />
         <TabStripItem Content="Bluetooth" />
+        <TabStripItem Content="System transfer" />
       </TabStrip>
       <StackPanel Name="BluetoothSetup" Spacing="8" IsVisible="False">
         <TextBlock Classes="detail" Text="Pair the two laptops in Bluetooth settings first." />
@@ -52,6 +53,19 @@
         <Button Name="HostButton" Content="Host on this laptop" Click="HostClicked" />
         <TextBox Name="AddressInput" PlaceholderText="Host address, e.g. 192.168.1.24" AutomationProperties.Name="Host address" KeyDown="AddressKeyDown" />
         <Button Name="JoinButton" Content="Join host" Click="JoinClicked" />
+      </StackPanel>
+      <StackPanel Name="RadioSetup" Spacing="9" IsVisible="False">
+        <TextBlock Classes="heading" Text="Pair for automatic transfers" />
+        <TextBlock Name="RadioInstructions" Classes="detail" />
+        <Button Name="ListenButton" Content="Listen for Windows" Click="HostClicked" />
+        <StackPanel Name="DevicePicker" Spacing="8" IsVisible="False">
+          <ComboBox Name="Devices" DisplayMemberBinding="{ReflectionBinding Name}" HorizontalAlignment="Stretch" PlaceholderText="Select your paired Mac"
+                    AutomationProperties.Name="Paired Bluetooth devices" />
+          <WrapPanel ItemSpacing="8" LineSpacing="6">
+            <Button Name="DeviceConnect" Content="Connect to Mac" Click="ConnectDeviceClicked" />
+            <Button Content="Refresh devices" Click="RefreshDevicesClicked" />
+          </WrapPanel>
+        </StackPanel>
       </StackPanel>
       <StackPanel Name="HostingPanel" Spacing="10" IsVisible="False">
         <TextBlock Classes="heading" Text="Waiting for the other laptop" />
@@ -93,12 +107,13 @@
       </StackPanel>
       <StackPanel Name="PairedActions" IsVisible="False" Spacing="7">
         <Border Height="1" Background="{DynamicResource Divider}" />
+        <TextBlock Name="BackgroundHint" Classes="detail" Text="Incoming files save to Downloads while AirDropPro is running, including when this window is closed." IsVisible="False" />
         <Grid ColumnDefinitions="*,Auto" Margin="0,3,0,0">
           <Button Content="Open Downloads" Click="OpenDownloadsClicked" />
           <Button Name="ForgetButton" Content="Unpair…" Grid.Column="1" Click="UnpairClicked" />
         </Grid>
         <StackPanel Name="ConfirmForget" IsVisible="False" Spacing="6">
-          <TextBlock Text="Forget this laptop and stop automatic transfers?" Classes="detail" />
+          <TextBlock Text="Remove this pairing and stop automatic transfers over this connection?" Classes="detail" />
           <WrapPanel ItemSpacing="8" LineSpacing="6">
             <Button Content="Unpair" Click="ForgetClicked" />
             <Button Content="Keep paired" Click="KeepPairedClicked" />

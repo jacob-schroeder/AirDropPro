@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Net.Security;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -13,7 +12,7 @@ internal sealed class Connection : IDisposable
 {
     private const int MaxHeaderSize = 4096;
     private static readonly TimeSpan IdleLimit = TimeSpan.FromSeconds(60);
-    private readonly TcpClient _socket;
+    private readonly Stream _transport;
     private readonly SslStream _wire;
     private readonly string _downloads;
     private readonly CancellationTokenSource _stop;
@@ -26,9 +25,9 @@ internal sealed class Connection : IDisposable
     private long _lastIncomingProgress;
     private long _lastProgressNotice;
 
-    public Connection(TcpClient socket, SslStream wire, string downloads, CancellationToken ct)
+    public Connection(Stream transport, SslStream wire, string downloads, CancellationToken ct)
     {
-        _socket = socket;
+        _transport = transport;
         _wire = wire;
         _downloads = downloads;
         _stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -129,7 +128,7 @@ internal sealed class Connection : IDisposable
                 }
                 await _wire.FlushAsync(token).ConfigureAwait(false);
             }
-            catch { _socket.Dispose(); throw; }
+            catch { _transport.Dispose(); throw; }
             finally { _write.Release(); }
 
             try
@@ -139,7 +138,7 @@ internal sealed class Connection : IDisposable
                 progress?.Report(1);
                 return saved;
             }
-            catch { _socket.Dispose(); throw; }
+            catch { _transport.Dispose(); throw; }
         }
         finally
         {
@@ -258,7 +257,7 @@ internal sealed class Connection : IDisposable
     public void Dispose()
     {
         _stop.Cancel();
-        _socket.Dispose();
+        _transport.Dispose();
         _stop.Dispose();
     }
 
