@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using AirDropPro.Core;
 using AirDropPro.Desktop.Bluetooth;
 using Avalonia.Controls;
@@ -13,54 +11,28 @@ namespace AirDropPro.Desktop;
 
 public partial class MainWindow : Window
 {
-    private sealed class PairingSession
-    {
-        public PeerStore? Store;
-        public PeerService? Peer;
-        public Task Startup = Task.CompletedTask;
-        public string Activity = "";
-        public string? ConfirmedCode;
-        public bool Ready;
-        public bool Busy;
-    }
-
     private readonly CancellationTokenSource _closing = new();
-    private readonly PairingSession _wifi = new();
-    private readonly PairingSession _radio = new();
+    private PeerStore? _store;
+    private PeerService? _peer;
+    private Task _startup = Task.CompletedTask;
+    private string? _confirmedCode;
+    private string _activity = "";
+    private bool _ready;
+    private bool _busy;
     private bool _sending;
-    private bool _systemBusy;
     private bool _choosingFiles;
-    private bool _listedDevices;
-    private bool _selectedTab;
-    private int _shownPort;
 
-    private bool RadioSelected => TransportSelector.SelectedIndex == 1;
-    private bool SystemSelected => TransportSelector.SelectedIndex == 2;
-    private PairingSession SelectedSession => RadioSelected ? _radio : _wifi;
-    private bool CanStartSend => !_systemBusy && !_sending && !_choosingFiles &&
-        (SystemSelected || (SelectedSession is { Ready: true, Busy: false } && SelectedSession.Peer?.CanSend == true));
+    private bool CanStartSend => _ready && !_busy && !_sending && !_choosingFiles && _peer?.CanSend == true;
 
     public MainWindow()
     {
         InitializeComponent();
-        TransportSelector.IsVisible = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
-        ReceiverButton.Content = OperatingSystem.IsWindows() ? "Open Bluetooth wizard" : "Open Sharing settings";
-        ReceiverInstructions.Text = OperatingSystem.IsWindows()
-            ? "To receive from the Mac, choose Receive files in the wizard first. Select Downloads when Windows asks where to save."
-            : "Before sending, choose Receive files on Windows. To receive here, turn on Bluetooth Sharing in General → Sharing and choose Downloads.";
         ListenButton.IsVisible = OperatingSystem.IsMacOS();
         DevicePicker.IsVisible = OperatingSystem.IsWindows();
         RadioInstructions.Text = OperatingSystem.IsMacOS()
             ? "Listen here, then select this Mac in AirDropPro on Windows."
             : "Choose Listen for Windows on your Mac, then select it below.";
         Devices.SelectionChanged += (_, _) => Refresh();
-        TransportSelector.SelectionChanged += async (_, _) =>
-        {
-            _selectedTab = true;
-            ConfirmForget.IsVisible = false;
-            Refresh();
-            await LoadDevicesIfNeededAsync();
-        };
         DragDrop.AddDragOverHandler(this, DragOver);
         DragDrop.AddDragLeaveHandler(this, (_, _) => DropButton.Classes.Remove("dragging"));
         DragDrop.AddDropHandler(this, FilesDropped);
@@ -76,258 +48,139 @@ public partial class MainWindow : Window
     private async void OnFirstOpened(object? sender, EventArgs args)
     {
         Opened -= OnFirstOpened;
-        var wifiStartup = StartServiceAsync(_wifi);
-        if (TransportSelector.IsVisible)
-            await Task.WhenAll(wifiStartup, StartServiceAsync(_radio));
-        else
-            await wifiStartup;
-        if (_closing.IsCancellationRequested) return;
-        if (!_selectedTab && _radio.Peer?.PeerName is not null)
-            TransportSelector.SelectedIndex = 1;
-        await LoadDevicesIfNeededAsync();
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsWindows())
+        {
+            SetActivity("AirDropPro Bluetooth transfers require Windows or macOS.");
+            return;
+        }
+        await StartServiceAsync();
     }
 
-    private async void RetryStartupClicked(object? sender, RoutedEventArgs args)
-    {
-        await StartServiceAsync(SelectedSession);
-        await LoadDevicesIfNeededAsync();
-    }
+    private async void RetryStartupClicked(object? sender, RoutedEventArgs args) => await StartServiceAsync();
 
-    private async Task StartServiceAsync(PairingSession session)
+    private async Task StartServiceAsync()
     {
-        if (session.Busy || _closing.IsCancellationRequested) return;
-        session.Busy = true;
-        session.Activity = "";
-        Refresh();
+        if (_busy || _closing.IsCancellationRequested) return;
+        _busy = true;
+        SetActivity("");
         try
         {
-            session.Startup = Task.Run(async () =>
+            _startup = Task.Run(async () =>
             {
-                if (session.Peer is null)
+                if (_peer is null)
                 {
-                    var downloads = Downloads.GetDirectory();
-                    session.Store ??= session == _radio ? RadioPeer.OpenStore() : new PeerStore();
-                    session.Peer = session == _radio
-                        ? RadioPeer.Create(session.Store, downloads)
-                        : new PeerService(session.Store, downloads);
-                    session.Peer.Changed += () => Dispatcher.UIThread.Post(Refresh);
-                    session.Peer.Activity += message => Dispatcher.UIThread.Post(() => SetActivity(session, message));
+                    _store ??= RadioPeer.OpenStore();
+                    _peer = RadioPeer.Create(_store, Downloads.GetDirectory());
+                    _peer.Changed += OnStateChanged;
+                    _peer.Activity += OnActivity;
                 }
-                await session.Peer.StartAsync(_closing.Token);
+                await _peer.StartAsync(_closing.Token);
             });
-            await session.Startup;
-            session.Ready = true;
+            await _startup;
+            _ready = true;
         }
-        catch (Exception ex)
-        {
-            session.Activity = ex.Message;
-        }
+        catch (Exception ex) { _activity = ex.Message; }
         finally
         {
-            session.Busy = false;
+            _busy = false;
             Refresh();
         }
+        await LoadDevicesForSetupAsync();
     }
+
+    private void OnStateChanged() => Dispatcher.UIThread.Post(Refresh);
+    private void OnActivity(string message) => Dispatcher.UIThread.Post(() => SetActivity(message));
 
     private void Refresh()
     {
         if (_closing.IsCancellationRequested) return;
-        var session = SelectedSession;
-        var peer = session.Peer;
-        bool ready = !SystemSelected && session.Ready && peer is not null;
-        bool paired = ready && peer!.PeerName is not null;
-        string? code = ready ? peer!.PairingCode : null;
-        bool hosting = ready && peer!.IsHosting;
-        bool needsSetup = ready && !paired && !hosting && code is null;
+        var peer = _ready ? _peer : null;
+        bool paired = peer?.PeerName is not null;
+        string? code = peer?.PairingCode;
+        bool hosting = peer?.IsHosting == true;
+        if (code is null) _confirmedCode = null;
 
-        TransportSelector.IsEnabled = !_sending && !_systemBusy && !_choosingFiles;
-        BluetoothSetup.IsVisible = SystemSelected || (RadioSelected && needsSetup);
-        BluetoothSetup.IsEnabled = !_systemBusy;
-        BluetoothReceive.IsVisible = SystemSelected;
-        ReceiverButton.IsEnabled = !_systemBusy;
-        StatusPanel.IsVisible = !SystemSelected;
-        NetworkStatus.IsVisible = ready;
-        RetryStartup.IsVisible = !session.Ready && !session.Busy && session.Activity.Length != 0;
-        if (ready && code is null) session.ConfirmedCode = null;
-        SetupPanel.IsVisible = needsSetup && !RadioSelected;
-        SetupPanel.IsEnabled = !session.Busy;
-        RadioSetup.IsVisible = needsSetup && RadioSelected;
-        RadioSetup.IsEnabled = !session.Busy;
+        RadioSetup.IsVisible = peer is not null && !paired && !hosting && code is null;
+        RadioSetup.IsEnabled = !_busy;
         DeviceConnect.IsEnabled = Devices.SelectedItem is RadioDevice;
         HostingPanel.IsVisible = hosting && !paired && code is null;
-        StopHosting.IsEnabled = !session.Busy;
+        StopHosting.IsEnabled = !_busy;
         VerifyPanel.IsVisible = code is not null;
-        TransferPanel.IsVisible = SystemSelected || (paired && code is null);
-        PairedActions.IsVisible = paired && code is null;
-        BackgroundHint.IsVisible = RadioSelected;
-        ConnectionLabel.IsVisible = ready;
-        if (ready)
+        TransferPanel.IsVisible = paired;
+        PairedActions.IsVisible = paired;
+        ConnectionLabel.IsVisible = peer is not null;
+        NetworkStatus.IsVisible = peer is not null;
+        if (peer is not null)
         {
-            ConnectionLabel.Text = paired ? (peer!.Connected ? "Paired · Online" : "Paired · Offline") : "Pairing";
-            NetworkStatus.Text = peer!.Connected ? $"{peer.PeerName} / Downloads" : peer.Status;
+            ConnectionLabel.Text = paired ? (peer.Connected ? "Paired · Online" : "Paired · Offline") : "Pairing";
+            NetworkStatus.Text = peer.Connected ? $"{peer.PeerName} / Downloads" : peer.Status;
         }
         if (code is not null)
         {
             CodeDisplay.Text = code;
             VerifyInstructions.Text = $"Compare this code with {peer!.PendingName}. Confirm on both laptops to automatically receive files from each other.";
-            bool confirmed = session.ConfirmedCode == code;
-            ConfirmButton.IsEnabled = !session.Busy && !confirmed;
+            bool confirmed = _confirmedCode == code;
+            ConfirmButton.IsEnabled = !_busy && !confirmed;
             ConfirmButton.Content = confirmed ? "Waiting for other laptop…" : "Codes match";
         }
-        HostAddresses.IsVisible = !RadioSelected;
-        if (hosting && RadioSelected)
-            HostInstructions.Text = "On Windows, select this Mac in the Bluetooth tab and choose Connect to Mac.";
-        else if (hosting && _shownPort != peer!.ListeningPort)
-        {
-            _shownPort = peer.ListeningPort;
-            HostAddresses.Text = LocalAddresses(_shownPort);
-            HostInstructions.Text = "In Join host on the other laptop, enter the Wi-Fi address shown below.";
-        }
-        if (RadioSelected || !hosting) _shownPort = 0;
-
         DropButton.IsEnabled = CanStartSend;
-        if (SystemSelected)
-        {
-            DropTitle.Text = "Drop files to send via Bluetooth";
-            DropHint.Text = "or click to choose files";
-        }
-        else if (paired && !_sending)
+        if (paired && !_sending)
         {
             DropTitle.Text = $"Drop files for {peer!.PeerName}";
             DropHint.Text = peer.Connected ? "or click to choose files" : "Waiting for the other laptop";
         }
-        ForgetButton.IsEnabled = !session.Busy && !_sending;
+        ForgetButton.IsEnabled = !_busy && !_sending && !_choosingFiles;
         if (!paired) ConfirmForget.IsVisible = false;
-        ActivityLabel.Text = session.Activity;
-        ActivityLabel.IsVisible = session.Activity.Length > 0;
+        ActivityLabel.Text = _activity;
+        ActivityLabel.IsVisible = _activity.Length > 0;
+        RetryStartup.IsVisible = !_ready && !_busy && _activity.Length > 0 &&
+            (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS());
     }
 
-    private static string LocalAddresses(int port)
+    private void SetActivity(string message)
     {
-        try
-        {
-            var addresses = NetworkInterface.GetAllNetworkInterfaces()
-                .Where(nic => nic.OperationalStatus == OperationalStatus.Up &&
-                              nic.NetworkInterfaceType is NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet)
-                .OrderByDescending(nic => nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
-                .SelectMany(nic => nic.GetIPProperties().UnicastAddresses)
-                .Where(item => item.Address.AddressFamily == AddressFamily.InterNetwork && !System.Net.IPAddress.IsLoopback(item.Address))
-                .Select(item => $"{item.Address}:{port}").Distinct().ToList();
-            if (addresses.Count > 0) return string.Join("  ·  ", addresses);
-        }
-        catch (NetworkInformationException) { }
-        return $"Use the host’s local IPv4 address with port {port}.";
-    }
-
-    private void SetActivity(PairingSession session, string message)
-    {
-        session.Activity = message;
-        if (!SystemSelected && session == SelectedSession) Refresh();
-    }
-
-    private void ShowTransferFeedback(string message)
-    {
-        if (SystemSelected)
-        {
-            BluetoothActivity.Text = message;
-            BluetoothActivity.IsVisible = message.Length > 0;
-        }
-        else SetActivity(SelectedSession, message);
-    }
-
-    private async Task RunSystemActionAsync(Func<Task> launch, string handoffMessage)
-    {
-        if (_systemBusy || _closing.IsCancellationRequested) return;
-        _systemBusy = true;
+        _activity = message;
         Refresh();
-        try
-        {
-            await launch();
-            ShowTransferFeedback(handoffMessage);
-        }
-        catch (Exception ex) { ShowTransferFeedback(ex.Message); }
-        finally
-        {
-            _systemBusy = false;
-            Refresh();
-        }
     }
-
-    private async void OpenReceiverClicked(object? sender, RoutedEventArgs args) =>
-        await RunSystemActionAsync(BluetoothTransfer.OpenReceiverAsync, "");
 
     private async void OpenPairingSettingsClicked(object? sender, RoutedEventArgs args) =>
-        await RunSystemActionAsync(BluetoothTransfer.OpenPairingSettingsAsync, "");
+        await RunActionAsync(_ => BluetoothSettings.OpenAsync());
 
-    private async Task RunActionAsync(PairingSession session, Func<PeerService, Task> action)
+    private async Task RunActionAsync(Func<PeerService, Task> action)
     {
-        if (session.Busy || session.Peer is not { } peer || !session.Ready || _closing.IsCancellationRequested) return;
-        session.Busy = true;
-        session.Activity = "";
-        Refresh();
-        try { await action(peer); }
-        catch (Exception ex) { session.Activity = ex.Message; }
+        if (_busy || !_ready || _peer is null || _closing.IsCancellationRequested) return;
+        _busy = true;
+        SetActivity("");
+        try { await action(_peer); }
+        catch (Exception ex) { _activity = ex.Message; }
         finally
         {
-            session.Busy = false;
+            _busy = false;
             Refresh();
         }
     }
 
     private async void HostClicked(object? sender, RoutedEventArgs args) =>
-        await RunActionAsync(SelectedSession, peer => Task.Run(() => peer.HostAsync()));
+        await RunActionAsync(peer => Task.Run(() => peer.HostAsync()));
 
-    private async void JoinClicked(object? sender, RoutedEventArgs args) => await JoinWifiAsync();
-
-    private async void AddressKeyDown(object? sender, KeyEventArgs args)
+    private async Task LoadDevicesForSetupAsync()
     {
-        if (args.Key != Key.Enter) return;
-        args.Handled = true;
-        await JoinWifiAsync();
-    }
-
-    private async Task JoinWifiAsync()
-    {
-        var address = AddressInput.Text?.Trim();
-        if (string.IsNullOrEmpty(address))
-        {
-            SetActivity(_wifi, "Enter the address shown on the host laptop.");
-            AddressInput.Focus();
-            return;
-        }
-        await RunActionAsync(_wifi, async peer =>
-        {
-            SetActivity(_wifi, $"Connecting to {address}…");
-            try
-            {
-                await Task.Run(() => peer.JoinAsync(address));
-                SetActivity(_wifi, "");
-            }
-            catch (Exception ex)
-            {
-                SetActivity(_wifi, $"Couldn’t connect to {address}. Check local Wi-Fi access or choose Bluetooth above. {ex.Message}");
-            }
-        });
-    }
-
-    private async Task LoadDevicesIfNeededAsync()
-    {
-        if (RadioSelected && OperatingSystem.IsWindows() && _radio.Ready && !_listedDevices && _radio.Peer?.PeerName is null)
+        if (OperatingSystem.IsWindows() && _ready && _peer?.PeerName is null)
             await LoadDevicesAsync();
     }
 
     private async Task LoadDevicesAsync()
     {
-        await RunActionAsync(_radio, async _ =>
+        await RunActionAsync(async _ =>
         {
-            _listedDevices = true;
-            SetActivity(_radio, "Looking for paired Bluetooth devices…");
+            SetActivity("Looking for paired Bluetooth devices…");
             var devices = await RadioPeer.ListDevicesAsync();
+            if (_closing.IsCancellationRequested) return;
             var oldAddress = (Devices.SelectedItem as RadioDevice)?.Address;
             Devices.ItemsSource = devices;
             Devices.SelectedItem = devices.FirstOrDefault(d => d.Address == oldAddress)
                 ?? (devices.Count == 1 ? devices[0] : null);
-            SetActivity(_radio, devices.Count == 0 ? "No paired devices found. Pair your Mac in Bluetooth settings, then refresh devices." : "");
+            SetActivity(devices.Count == 0 ? "No paired devices found. Pair your Mac in Bluetooth settings, then refresh devices." : "");
         });
     }
 
@@ -336,30 +189,27 @@ public partial class MainWindow : Window
     private async void ConnectDeviceClicked(object? sender, RoutedEventArgs args)
     {
         if (Devices.SelectedItem is RadioDevice device)
-            await RunActionAsync(_radio, peer => Task.Run(() => peer.JoinAsync(device.Address)));
+            await RunActionAsync(peer => Task.Run(() => peer.JoinAsync(device.Address)));
     }
 
     private async void ConfirmClicked(object? sender, RoutedEventArgs args)
     {
-        var session = SelectedSession;
         var code = CodeDisplay.Text;
         if (code is null) return;
-        await RunActionAsync(session, async peer =>
+        await RunActionAsync(async peer =>
         {
             await Task.Run(() => peer.ConfirmPairingAsync(code));
-            session.ConfirmedCode = code;
+            _confirmedCode = code;
         });
     }
 
     private async void CancelClicked(object? sender, RoutedEventArgs args) =>
-        await RunActionAsync(SelectedSession, peer => Task.Run(() => peer.CancelPairingAsync()));
+        await RunActionAsync(peer => Task.Run(() => peer.CancelPairingAsync()));
 
     private async void ForgetClicked(object? sender, RoutedEventArgs args)
     {
-        var session = SelectedSession;
-        await RunActionAsync(session, peer => Task.Run(() => peer.ForgetAsync()));
-        if (session == _radio) _listedDevices = false;
-        await LoadDevicesIfNeededAsync();
+        await RunActionAsync(peer => Task.Run(() => peer.ForgetAsync()));
+        await LoadDevicesForSetupAsync();
     }
 
     private void UnpairClicked(object? sender, RoutedEventArgs args) => ConfirmForget.IsVisible = true;
@@ -373,7 +223,7 @@ public partial class MainWindow : Window
             Directory.CreateDirectory(downloads);
             Process.Start(new ProcessStartInfo(downloads) { UseShellExecute = true });
         }
-        catch (Exception ex) { ShowTransferFeedback($"Couldn’t open Downloads. {ex.Message}"); }
+        catch (Exception ex) { SetActivity($"Couldn’t open Downloads. {ex.Message}"); }
     }
 
     private void DragOver(object? sender, DragEventArgs args)
@@ -392,7 +242,7 @@ public partial class MainWindow : Window
         {
             if (args.DataTransfer.TryGetFiles() is { } items) await SendSelectionAsync(items);
         }
-        catch (Exception ex) { ShowTransferFeedback($"Couldn’t read the dropped files. {ex.Message}"); }
+        catch (Exception ex) { SetActivity($"Couldn’t read the dropped files. {ex.Message}"); }
     }
 
     private async void ChooseClicked(object? sender, RoutedEventArgs args)
@@ -404,13 +254,13 @@ public partial class MainWindow : Window
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = SystemSelected ? "Send files via Bluetooth" : $"Send files to {SelectedSession.Peer?.PeerName}",
+                Title = $"Send files to {_peer?.PeerName}",
                 AllowMultiple = true
             });
             _choosingFiles = false;
             if (files.Count != 0) await SendSelectionAsync(files);
         }
-        catch (Exception ex) { ShowTransferFeedback($"Couldn’t select files. {ex.Message}"); }
+        catch (Exception ex) { SetActivity($"Couldn’t select files. {ex.Message}"); }
         finally
         {
             _choosingFiles = false;
@@ -426,25 +276,18 @@ public partial class MainWindow : Window
         {
             if (item is not IStorageFile || item.TryGetLocalPath() is not { } path)
             {
-                ShowTransferFeedback("Choose files from this computer. To send a folder, zip it first.");
+                SetActivity("Choose files from this computer. To send a folder, zip it first.");
                 return;
             }
             paths.Add(path);
         }
         if (paths.Count == 0) return;
 
-        if (SystemSelected)
-        {
-            string next = OperatingSystem.IsWindows() ? "Bluetooth File Transfer" : "Bluetooth File Exchange";
-            await RunSystemActionAsync(() => BluetoothTransfer.SendAsync(paths), $"Continue in {next}.");
-            return;
-        }
-        var session = SelectedSession;
-        var peer = session.Peer!;
+        var peer = _peer!;
         _sending = true;
         SendProgress.IsVisible = true;
         Refresh();
-        SetActivity(session, "");
+        SetActivity("");
         var peerName = peer.PeerName;
         int completed = 0;
         try
@@ -462,12 +305,12 @@ public partial class MainWindow : Window
                 await Task.Run(() => peer.SendFileAsync(path, progress, _closing.Token));
                 completed++;
             }
-            if (completed > 1) SetActivity(session, $"Saved {completed} files to {peerName}’s Downloads.");
+            if (completed > 1) SetActivity($"Saved {completed} files to {peerName}’s Downloads.");
         }
         catch (Exception ex)
         {
             if (!_closing.IsCancellationRequested)
-                SetActivity(session, $"{completed} of {paths.Count} files confirmed. Check the other laptop’s Downloads before retrying {Path.GetFileName(paths[completed])}. {ex.Message}");
+                SetActivity($"{completed} of {paths.Count} files confirmed. Check the other laptop’s Downloads before retrying {Path.GetFileName(paths[completed])}. {ex.Message}");
         }
         finally
         {
@@ -493,16 +336,17 @@ public partial class MainWindow : Window
     public void Stop()
     {
         _closing.Cancel();
-        foreach (var session in new[] { _wifi, _radio })
+        // Startup runs off the UI thread and may still be creating the identity.
+        _startup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing).GetAwaiter().GetResult();
+        try
         {
-            // Startup runs off the UI thread; it can finish even while the window exits.
-            session.Startup.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing).GetAwaiter().GetResult();
-            try
+            if (_peer is { } peer)
             {
-                if (session.Peer is { } peer)
-                    Task.Run(async () => await peer.DisposeAsync()).GetAwaiter().GetResult();
+                peer.Changed -= OnStateChanged;
+                peer.Activity -= OnActivity;
+                Task.Run(async () => await peer.DisposeAsync()).GetAwaiter().GetResult();
             }
-            finally { session.Store?.Dispose(); }
         }
+        finally { _store?.Dispose(); }
     }
 }

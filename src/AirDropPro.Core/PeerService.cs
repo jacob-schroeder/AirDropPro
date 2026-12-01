@@ -19,7 +19,8 @@ public sealed class PeerService : IAsyncDisposable
     private SavedPeer? _peer;
     private Run? _run;
     private Connection? _connection;
-    private string _status = "Choose how to pair your laptops.";
+    private const string ReadyToPair = "Ready to pair.";
+    private string _status = ReadyToPair;
     private string? _code;
     private string? _candidate;
     private bool _connected;
@@ -134,7 +135,7 @@ public sealed class PeerService : IAsyncDisposable
                 _store.Clear();
                 lock (_sync) _peer = null;
             }
-            lock (_sync) _status = "Choose how to pair your laptops.";
+            lock (_sync) _status = ReadyToPair;
             Changed?.Invoke();
         }
         finally { _lifecycle.Release(); }

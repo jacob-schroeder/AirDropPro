@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="AirDropPro.Desktop.MainWindow" Title="AirDropPro" Width="480" Height="510"
+        x:Class="AirDropPro.Desktop.MainWindow" Title="AirDropPro" Width="480" Height="450"
         MinWidth="380" MinHeight="340" FontFamily="fonts:Inter#Inter"
         Icon="/Assets/AirDropPro.ico" WindowStartupLocation="CenterScreen" DragDrop.AllowDrop="True">
   <Window.Styles>
@@ -38,24 +38,10 @@
         </StackPanel>
         <TextBlock Name="ConnectionLabel" Grid.Column="1" Classes="detail" FontSize="12" VerticalAlignment="Center" />
       </Grid>
-      <TabStrip Name="TransportSelector" SelectedIndex="0" AutomationProperties.Name="Transfer method">
-        <TabStripItem Content="Wi-Fi" />
-        <TabStripItem Content="Bluetooth" />
-        <TabStripItem Content="System transfer" />
-      </TabStrip>
-      <StackPanel Name="BluetoothSetup" Spacing="8" IsVisible="False">
+      <StackPanel Name="RadioSetup" Spacing="9" IsVisible="False">
+        <TextBlock Classes="heading" Text="Pair your laptops over Bluetooth" />
         <TextBlock Classes="detail" Text="Pair the two laptops in Bluetooth settings first." />
         <Button Content="Open Bluetooth settings" Click="OpenPairingSettingsClicked" />
-      </StackPanel>
-      <StackPanel Name="SetupPanel" Spacing="10" IsVisible="False">
-        <TextBlock Classes="heading" Text="Pair your laptops" />
-        <TextBlock Classes="detail" Text="Host on your Mac, then enter its address on your Windows laptop." />
-        <Button Name="HostButton" Content="Host on this laptop" Click="HostClicked" />
-        <TextBox Name="AddressInput" PlaceholderText="Host address, e.g. 192.168.1.24" AutomationProperties.Name="Host address" KeyDown="AddressKeyDown" />
-        <Button Name="JoinButton" Content="Join host" Click="JoinClicked" />
-      </StackPanel>
-      <StackPanel Name="RadioSetup" Spacing="9" IsVisible="False">
-        <TextBlock Classes="heading" Text="Pair for automatic transfers" />
         <TextBlock Name="RadioInstructions" Classes="detail" />
         <Button Name="ListenButton" Content="Listen for Windows" Click="HostClicked" />
         <StackPanel Name="DevicePicker" Spacing="8" IsVisible="False">
@@ -69,8 +55,7 @@
       </StackPanel>
       <StackPanel Name="HostingPanel" Spacing="10" IsVisible="False">
         <TextBlock Classes="heading" Text="Waiting for the other laptop" />
-        <TextBlock Classes="detail" Text="On the other laptop, enter this Mac’s Wi-Fi address and choose Join host." Name="HostInstructions" />
-        <SelectableTextBlock Name="HostAddresses" FontWeight="SemiBold" FontSize="18" TextWrapping="Wrap" />
+        <TextBlock Classes="detail" Text="In AirDropPro on Windows, select this Mac and choose Connect to Mac." />
         <Button Name="StopHosting" Content="Cancel pairing" Click="CancelClicked" />
       </StackPanel>
       <StackPanel Name="VerifyPanel" Spacing="10" IsVisible="False">
@@ -95,19 +80,14 @@
         </Button>
         <ProgressBar Name="SendProgress" Minimum="0" Maximum="100" Height="4" IsVisible="False" />
       </StackPanel>
-      <StackPanel Name="BluetoothReceive" IsVisible="False" Spacing="8">
-        <TextBlock Name="ReceiverInstructions" Classes="detail" />
-        <Button Name="ReceiverButton" Click="OpenReceiverClicked" />
-        <TextBlock Name="BluetoothActivity" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
-      </StackPanel>
-      <StackPanel Spacing="4" Name="StatusPanel">
+      <StackPanel Spacing="4">
         <TextBlock Name="NetworkStatus" Classes="detail" AutomationProperties.LiveSetting="Polite" />
         <TextBlock Name="ActivityLabel" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
         <Button Name="RetryStartup" Content="Retry startup" Click="RetryStartupClicked" IsVisible="False" />
       </StackPanel>
       <StackPanel Name="PairedActions" IsVisible="False" Spacing="7">
         <Border Height="1" Background="{DynamicResource Divider}" />
-        <TextBlock Name="BackgroundHint" Classes="detail" Text="Incoming files save to Downloads while AirDropPro is running, including when this window is closed." IsVisible="False" />
+        <TextBlock Classes="detail" Text="Incoming files save to Downloads while AirDropPro is running, including when this window is closed." />
         <Grid ColumnDefinitions="*,Auto" Margin="0,3,0,0">
           <Button Content="Open Downloads" Click="OpenDownloadsClicked" />
           <Button Name="ForgetButton" Content="Unpair…" Grid.Column="1" Click="UnpairClicked" />
