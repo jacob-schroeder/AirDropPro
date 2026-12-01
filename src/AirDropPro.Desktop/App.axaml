@@ -1,0 +1,39 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AirDropPro.Desktop.App" Name="AirDropPro" RequestedThemeVariant="Default">
+  <Application.Styles>
+    <FluentTheme />
+  </Application.Styles>
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="DropSurface">#EBF6F1</SolidColorBrush>
+          <SolidColorBrush x:Key="DropHover">#D8EEE4</SolidColorBrush>
+          <SolidColorBrush x:Key="DropAccent">#21644F</SolidColorBrush>
+          <SolidColorBrush x:Key="QuietInk">#52645E</SolidColorBrush>
+          <SolidColorBrush x:Key="Divider">#CFDAD5</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="DropSurface">#1C342C</SolidColorBrush>
+          <SolidColorBrush x:Key="DropHover">#294B3D</SolidColorBrush>
+          <SolidColorBrush x:Key="DropAccent">#98DEBD</SolidColorBrush>
+          <SolidColorBrush x:Key="QuietInk">#B6C8C0</SolidColorBrush>
+          <SolidColorBrush x:Key="Divider">#3B5147</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+  <TrayIcon.Icons>
+    <TrayIcons>
+      <TrayIcon Icon="/Assets/AirDropPro.ico" ToolTipText="AirDropPro" Clicked="OnShow">
+        <TrayIcon.Menu>
+          <NativeMenu>
+            <NativeMenuItem Header="Show AirDropPro" Click="OnShow" />
+            <NativeMenuItemSeparator />
+            <NativeMenuItem Header="Quit AirDropPro" Click="OnQuit" />
+          </NativeMenu>
+        </TrayIcon.Menu>
+      </TrayIcon>
+    </TrayIcons>
+  </TrayIcon.Icons>
+</Application>

@@ -1,0 +1,97 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="AirDropPro.Desktop.MainWindow" Title="AirDropPro" Width="480" Height="370"
+        MinWidth="380" MinHeight="340" FontFamily="fonts:Inter#Inter"
+        Icon="/Assets/AirDropPro.ico" WindowStartupLocation="CenterScreen" DragDrop.AllowDrop="True">
+  <Window.Styles>
+    <Style Selector="TextBlock.heading">
+      <Setter Property="FontSize" Value="21" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.detail">
+      <Setter Property="Foreground" Value="{DynamicResource QuietInk}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="Button.drop">
+      <Setter Property="Background" Value="{DynamicResource DropSurface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DropAccent}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="MinHeight" Value="144" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.drop:pointerover /template/ ContentPresenter, Button.drop.dragging /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource DropHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DropAccent}" />
+    </Style>
+  </Window.Styles>
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="24,20" Spacing="16">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+          <Border CornerRadius="6" Width="29" Height="29" Background="{DynamicResource DropSurface}">
+            <PathIcon Width="17" Height="17" Foreground="{DynamicResource DropAccent}"
+                      Data="M2,6 L17,6 L14,3 L15.5,1.5 L21,7 L15.5,12.5 L14,11 L17,8 L2,8 Z M22,16 L7,16 L10,13 L8.5,11.5 L3,17 L8.5,22.5 L10,21 L7,18 L22,18 Z" />
+          </Border>
+          <TextBlock Text="AirDropPro" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Name="ConnectionLabel" Grid.Column="1" Classes="detail" FontSize="12" VerticalAlignment="Center" />
+      </Grid>
+      <StackPanel Name="SetupPanel" Spacing="10" IsVisible="False">
+        <TextBlock Classes="heading" Text="Pair your laptops" />
+        <TextBlock Classes="detail" Text="Host on your Mac, then enter its address on your Windows laptop." />
+        <Button Name="HostButton" Content="Host on this laptop" Click="HostClicked" />
+        <TextBox Name="AddressInput" PlaceholderText="Host address, e.g. 192.168.1.24" AutomationProperties.Name="Host address" KeyDown="AddressKeyDown" />
+        <Button Name="JoinButton" Content="Join host" Click="JoinClicked" />
+      </StackPanel>
+      <StackPanel Name="HostingPanel" Spacing="10" IsVisible="False">
+        <TextBlock Classes="heading" Text="Waiting for the other laptop" />
+        <TextBlock Classes="detail" Text="On the other laptop, enter this Mac’s Wi-Fi address and choose Join host." Name="HostInstructions" />
+        <SelectableTextBlock Name="HostAddresses" FontWeight="SemiBold" FontSize="18" TextWrapping="Wrap" />
+        <Button Name="StopHosting" Content="Cancel pairing" Click="CancelClicked" />
+      </StackPanel>
+      <StackPanel Name="VerifyPanel" Spacing="10" IsVisible="False">
+        <TextBlock Classes="heading" Text="Compare pairing codes" />
+        <TextBlock Name="VerifyInstructions" Classes="detail" />
+        <Border Background="{DynamicResource DropSurface}" CornerRadius="9" Padding="16,10">
+          <TextBlock Name="CodeDisplay" Foreground="{DynamicResource DropAccent}" FontWeight="SemiBold" FontSize="24" HorizontalAlignment="Center" />
+        </Border>
+        <WrapPanel ItemSpacing="8" LineSpacing="6">
+          <Button Name="ConfirmButton" Content="Codes match" Click="ConfirmClicked" />
+          <Button Content="Cancel" Click="CancelClicked" />
+        </WrapPanel>
+      </StackPanel>
+      <StackPanel Name="TransferPanel" IsVisible="False" Spacing="10">
+        <Button Name="DropButton" Classes="drop" Click="ChooseClicked" AutomationProperties.Name="Choose files to send">
+          <StackPanel Spacing="5" HorizontalAlignment="Center" Margin="10,8">
+            <PathIcon Width="26" Height="26" Foreground="{DynamicResource DropAccent}"
+                      Data="M3,11 L5,11 L5,18 L19,18 L19,11 L21,11 L21,20 L3,20 Z M11,14 L11,6 L8,9 L6.5,7.5 L12,2 L17.5,7.5 L16,9 L13,6 L13,14 Z" />
+            <TextBlock Name="DropTitle" Classes="heading" TextAlignment="Center" />
+            <TextBlock Name="DropHint" Classes="detail" TextAlignment="Center" Text="or click to choose files" />
+          </StackPanel>
+        </Button>
+        <ProgressBar Name="SendProgress" Minimum="0" Maximum="100" Height="4" IsVisible="False" />
+      </StackPanel>
+      <StackPanel Spacing="4" Name="StatusPanel">
+        <TextBlock Name="NetworkStatus" Classes="detail" AutomationProperties.LiveSetting="Polite" />
+        <TextBlock Name="ActivityLabel" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+        <Button Name="RetryStartup" Content="Retry startup" Click="RetryStartupClicked" IsVisible="False" />
+      </StackPanel>
+      <StackPanel Name="PairedActions" IsVisible="False" Spacing="7">
+        <Border Height="1" Background="{DynamicResource Divider}" />
+        <Grid ColumnDefinitions="*,Auto" Margin="0,3,0,0">
+          <Button Content="Open Downloads" Click="OpenDownloadsClicked" />
+          <Button Name="ForgetButton" Content="Unpair…" Grid.Column="1" Click="UnpairClicked" />
+        </Grid>
+        <StackPanel Name="ConfirmForget" IsVisible="False" Spacing="6">
+          <TextBlock Text="Forget this laptop and stop automatic transfers?" Classes="detail" />
+          <WrapPanel ItemSpacing="8" LineSpacing="6">
+            <Button Content="Unpair" Click="ForgetClicked" />
+            <Button Content="Keep paired" Click="KeepPairedClicked" />
+          </WrapPanel>
+        </StackPanel>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</Window>
