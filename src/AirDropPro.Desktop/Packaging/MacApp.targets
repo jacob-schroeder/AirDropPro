@@ -1,0 +1,34 @@
+<Project>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX')) and ('$(RuntimeIdentifier)' == '' or $(RuntimeIdentifier.StartsWith('osx-')))">
+    <MacAppScript>$(MSBuildThisFileDirectory)bundle.sh</MacAppScript>
+  </PropertyGroup>
+
+  <!-- The SDK's output lists exclude stale files, earlier publishes and the bundle itself. -->
+  <Target Name="BundleMacBuild" AfterTargets="Build"
+          Condition="'$(MacAppScript)' != '' and '$(UseAppHost)' == 'true'">
+    <ItemGroup>
+      <_MacBuildOutput Include="@(FileWrites)" Condition="$([System.String]::Copy('%(FileWrites.FullPath)').StartsWith('$(TargetDir)'))">
+        <RelativePath>$([MSBuild]::MakeRelative('$(TargetDir)', '%(FileWrites.FullPath)'))</RelativePath>
+      </_MacBuildOutput>
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)mac-build-files.txt" Lines="@(_MacBuildOutput->'%(RelativePath)')" Overwrite="true" />
+    <Exec Command="/bin/sh &quot;$(MacAppScript)&quot; &quot;$(TargetDir)&quot; &quot;$(IntermediateOutputPath)mac-build-files.txt&quot;" />
+  </Target>
+
+  <Target Name="BundleMacPublish" AfterTargets="Publish"
+          Condition="'$(MacAppScript)' != '' and '$(UseAppHost)' == 'true'">
+    <WriteLinesToFile File="$(IntermediateOutputPath)mac-publish-files.txt" Lines="@(ResolvedFileToPublish->'%(RelativePath)')" Overwrite="true" />
+    <Exec Command="/bin/sh &quot;$(MacAppScript)&quot; &quot;$(PublishDir)&quot; &quot;$(IntermediateOutputPath)mac-publish-files.txt&quot;" />
+  </Target>
+
+  <Target Name="RunMacAppBundle" BeforeTargets="ComputeRunArguments"
+          Condition="'$(MacAppScript)' != '' and '$(UseAppHost)' == 'true' and '$(StartAction)' != 'Program'">
+    <PropertyGroup>
+      <RunCommand>$(TargetDir)AirDropPro.app/Contents/MacOS/AirDropPro</RunCommand>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="CleanMacAppBundle" AfterTargets="Clean" Condition="'$(MacAppScript)' != '' and '$(TargetDir)' != ''">
+    <RemoveDir Directories="$(TargetDir)AirDropPro.app" />
+  </Target>
+</Project>

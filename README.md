@@ -11,7 +11,9 @@ dotnet build AirDropPro.sln -c Release
 dotnet run --project src/AirDropPro.Desktop -c Release --no-build
 ```
 
-You can also open the solution in a .NET 10-compatible IDE and run `AirDropPro.Desktop`. The first build restores the Avalonia and test packages from NuGet.
+On macOS, the Release build creates `src/AirDropPro.Desktop/bin/Release/net10.0/AirDropPro.app`. Double-click **AirDropPro** in Finder to launch it, or copy the whole app to your Applications folder to find it in the app launcher. On Windows, the executable is `AirDropPro.exe`.
+
+You can also open the solution in a .NET 10-compatible IDE and run the desktop project. The first build restores the Avalonia and test packages from NuGet.
 
 ## Automatic Bluetooth transfers
 

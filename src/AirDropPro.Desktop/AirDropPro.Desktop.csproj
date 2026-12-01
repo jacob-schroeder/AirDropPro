@@ -2,6 +2,9 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>AirDropPro</AssemblyName>
+    <RootNamespace>AirDropPro.Desktop</RootNamespace>
+    <Product>AirDropPro</Product>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>Assets/AirDropPro.ico</ApplicationIcon>
@@ -14,4 +17,5 @@
     <AvaloniaResource Include="Assets/AirDropPro.ico" />
   </ItemGroup>
   <Import Project="Bluetooth/MacRadio.targets" />
+  <Import Project="Packaging/MacApp.targets" />
 </Project>
