@@ -1,6 +1,6 @@
 # AirDropPro
 
-Drop one or more files from Finder or File Explorer onto the AirDropPro window to send them to your paired laptop. Incoming files go into the receiving user's Downloads folder as soon as each transfer finishes. Existing files keep their names, and additional copies get names such as `report (1).pdf`.
+Drop files from Finder or File Explorer onto AirDropPro. Choose **Wi-Fi** for automatic transfers to a paired laptop, or **Bluetooth** to send through the operating system's Bluetooth file-transfer tool. Bluetooth works without a local IP address.
 
 ## Build and run
 
@@ -13,7 +13,19 @@ dotnet run --project src/AirDropPro.Desktop -c Release --no-build
 
 You can also open the solution in a .NET 10-compatible IDE and run `AirDropPro.Desktop`. The first build restores the Avalonia and test packages from NuGet.
 
-## Pair the laptops
+## Try Bluetooth while the VPN is connected
+
+1. Select **Bluetooth** in AirDropPro on both laptops. Open Bluetooth settings and pair the Mac and the Windows PC with each other. Confirm the operating systems' pairing prompt. The Wi-Fi host address and AirDropPro's Wi-Fi comparison code apply only to Wi-Fi.
+2. Prepare the receiver before dropping files on the sender. For the first test, use a small text file.
+
+| Direction | Prepare the receiver | Send |
+| --- | --- | --- |
+| Mac → Windows | On Windows, open the Bluetooth file-transfer wizard from AirDropPro, choose **Receive files**, and wait for a connection. | Drop the file onto AirDropPro on the Mac and select the PC in **Bluetooth File Exchange**. At the end, choose your **Downloads** folder and **Finish** on Windows. |
+| Windows → Mac | On the Mac, open Sharing settings from AirDropPro and turn on **Bluetooth Sharing**. Choose **Ask What to Do** for incoming items and set the folder to **Downloads**. | Drop the file onto AirDropPro on Windows and select the Mac in the Bluetooth wizard. If Windows cannot take a dropped selection, open the wizard, choose **Send files**, and browse to the file. Accept the incoming transfer on the Mac. |
+
+The system utility shows the transfer result. To receive again on Windows, start **Receive files** again. On the Mac, **Accept and Save** can save incoming Bluetooth files automatically. This is a system-wide Bluetooth Sharing preference and applies to other senders too. A work laptop can allow Bluetooth accessories while restricting Bluetooth file transfers. If Windows reports that file transfer is disabled by policy, your IT team can confirm which transfer methods are available. [Windows file transfer](https://support.microsoft.com/en-us/windows/hardware/bluetooth/send-and-receive-files-over-bluetooth-in-windows) · [Mac Bluetooth Sharing](https://support.apple.com/guide/mac-help/mchlp1673/mac)
+
+## Pair over Wi-Fi
 
 1. On the Mac, select **Host on this laptop**. Leave the window open and note the Wi-Fi address shown there.
 2. On Windows, enter that address and select **Join host**. The default port is TCP 45873.
@@ -22,9 +34,9 @@ You can also open the solution in a .NET 10-compatible IDE and run `AirDropPro.D
 
 Windows initiates the encrypted connection. Both directions use that connection, so only the host accepts incoming network connections. Keep the apps running to receive files. Closing the window hides it in the macOS menu bar or Windows notification area. Use the icon to show the window or quit. After you launch the apps again, they reconnect using the saved address and device identities.
 
-The app streams regular files over the local network. For a folder, create a ZIP and drop that file. Each device generates its own identity in its user application data directory. Copy only the source when setting up the second computer.
+Wi-Fi mode streams regular files directly to the receiving user's Downloads folder. Existing files keep their names, and additional copies get names such as `report (1).pdf`. For a folder, create a ZIP and drop that file. Each device generates its own identity in its user application data directory. Copy only the source when setting up the second computer.
 
-## If the devices cannot connect
+## If Wi-Fi pairing fails
 
 With the Mac hosting and the VPN connected, run this in Windows PowerShell, replacing the example address with the Mac's Wi-Fi address.
 
@@ -32,7 +44,7 @@ With the Mac hosting and the VPN connected, run this in Windows PowerShell, repl
 Test-NetConnection 192.168.1.42 -Port 45873
 ```
 
-A successful TCP test means Windows can reach the listening port. If it fails, check the address, that the Mac is hosting and awake, and whether its firewall permits AirDropPro to receive connections. Guest Wi-Fi isolation and the work VPN's local-network policy can also prevent a connection. Use a network path permitted by your organization. This version uses Wi-Fi or Ethernet and requires direct IP connectivity.
+A successful TCP test means Windows can reach the listening port. If it fails, check the address, that the Mac is hosting and awake, and whether its firewall permits AirDropPro to receive connections. Guest Wi-Fi isolation and the work VPN's local-network policy can also prevent a connection. Bluetooth uses the radios directly and has its own device pairing and file-transfer settings.
 
 If the Mac's address changes, use **Unpair…** on both devices and pair again with the new address.
 

@@ -21,11 +21,23 @@ public partial class MainWindow : Window
     private bool _working;
     private bool _sending;
     private bool _ready;
+    private bool _bluetoothBusy;
     private int _shownPort;
+
+    private bool UsesBluetooth => TransportSelector.SelectedIndex == 1;
+    private bool CanStartSend => UsesBluetooth
+        ? !_bluetoothBusy
+        : _ready && !_working && !_sending && _peer?.CanSend == true;
 
     public MainWindow()
     {
         InitializeComponent();
+        TransportSelector.IsVisible = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+        ReceiverButton.Content = OperatingSystem.IsWindows() ? "Open Bluetooth wizard" : "Open Sharing settings";
+        ReceiverInstructions.Text = OperatingSystem.IsWindows()
+            ? "To receive from the Mac, choose Receive files in the wizard first. Select Downloads when Windows asks where to save."
+            : "To receive from Windows, turn on Bluetooth Sharing in General → Sharing and choose Downloads for received items.";
+        TransportSelector.SelectionChanged += (_, _) => Refresh();
         DragDrop.AddDragOverHandler(this, DragOver);
         DragDrop.AddDragLeaveHandler(this, (_, _) => DropButton.Classes.Remove("dragging"));
         DragDrop.AddDropHandler(this, FilesDropped);
@@ -74,31 +86,43 @@ public partial class MainWindow : Window
 
     private void Refresh()
     {
+        if (_closing.IsCancellationRequested) return;
         var peer = _peer;
-        if (_closing.IsCancellationRequested || peer is null || !_ready) return;
-        bool paired = peer.PeerName is not null;
-        var code = peer.PairingCode;
+        bool bluetooth = UsesBluetooth;
+        bool lanReady = !bluetooth && _ready && peer is not null;
+        bool paired = lanReady && peer!.PeerName is not null;
+        var code = lanReady ? peer!.PairingCode : null;
         bool verifying = code is not null;
-        bool hosting = peer.ListeningPort > 0;
+        bool hosting = lanReady && peer!.ListeningPort > 0;
 
-        if (!verifying) _confirmedCode = null;
-        SetupPanel.IsVisible = !paired && !hosting && !verifying;
+        TransportSelector.IsEnabled = !_sending && !_bluetoothBusy;
+        BluetoothSetup.IsVisible = bluetooth;
+        BluetoothSetup.IsEnabled = !_bluetoothBusy;
+        BluetoothReceive.IsVisible = bluetooth;
+        ReceiverButton.IsEnabled = !_bluetoothBusy;
+        StatusPanel.IsVisible = !bluetooth;
+        if (lanReady && !verifying) _confirmedCode = null;
+        SetupPanel.IsVisible = lanReady && !paired && !hosting && !verifying;
         SetupPanel.IsEnabled = !_working;
         HostingPanel.IsVisible = hosting && !paired && !verifying;
         StopHosting.IsEnabled = !_working;
         VerifyPanel.IsVisible = verifying;
-        TransferPanel.IsVisible = paired && !verifying;
-        PairedActions.IsVisible = TransferPanel.IsVisible;
-        ConnectionLabel.Text = paired ? (peer.Connected ? "Paired · Online" : "Paired · Offline") : "Pairing";
-        NetworkStatus.Text = peer.Connected ? $"{peer.PeerName} / Downloads" : peer.Status;
+        TransferPanel.IsVisible = bluetooth || (paired && !verifying);
+        PairedActions.IsVisible = paired && !verifying;
+        ConnectionLabel.IsVisible = lanReady;
+        if (lanReady)
+        {
+            ConnectionLabel.Text = paired ? (peer!.Connected ? "Paired · Online" : "Paired · Offline") : "Pairing";
+            NetworkStatus.Text = peer!.Connected ? $"{peer.PeerName} / Downloads" : peer.Status;
+        }
         if (verifying)
         {
             CodeDisplay.Text = code;
-            VerifyInstructions.Text = $"Check that this code matches on {peer.PendingName}. Confirm on both laptops.";
+            VerifyInstructions.Text = $"Check that this code matches on {peer!.PendingName}. Confirm on both laptops.";
             ConfirmButton.IsEnabled = !_working && _confirmedCode != code;
             ConfirmButton.Content = _confirmedCode == code ? "Waiting for other laptop…" : "Codes match";
         }
-        if (hosting && _shownPort != peer.ListeningPort)
+        if (hosting && _shownPort != peer!.ListeningPort)
         {
             _shownPort = peer.ListeningPort;
             HostAddresses.Text = LocalAddresses(_shownPort);
@@ -106,10 +130,15 @@ public partial class MainWindow : Window
         }
         if (!hosting) _shownPort = 0;
 
-        DropButton.IsEnabled = peer.CanSend && !_sending && !_working;
-        if (!_sending)
+        DropButton.IsEnabled = CanStartSend;
+        if (bluetooth)
         {
-            DropTitle.Text = $"Drop files for {peer.PeerName}";
+            DropTitle.Text = "Drop files to send via Bluetooth";
+            DropHint.Text = "or click to choose files";
+        }
+        else if (paired && !_sending)
+        {
+            DropTitle.Text = $"Drop files for {peer!.PeerName}";
             DropHint.Text = peer.Connected ? "or click to choose files" : "Waiting for the other laptop";
         }
         ForgetButton.IsEnabled = !_working && !_sending;
@@ -138,6 +167,40 @@ public partial class MainWindow : Window
         ActivityLabel.Text = message;
         ActivityLabel.IsVisible = message.Length > 0;
     }
+
+    private void ShowTransferFeedback(string message)
+    {
+        if (UsesBluetooth)
+        {
+            BluetoothActivity.Text = message;
+            BluetoothActivity.IsVisible = message.Length > 0;
+        }
+        else ShowActivity(message);
+    }
+
+    private async Task RunBluetoothActionAsync(Func<Task> launch, string handoffMessage)
+    {
+        if (_bluetoothBusy || _closing.IsCancellationRequested) return;
+        _bluetoothBusy = true;
+        Refresh();
+        try
+        {
+            await launch();
+            ShowTransferFeedback(handoffMessage);
+        }
+        catch (Exception ex) { ShowTransferFeedback(ex.Message); }
+        finally
+        {
+            _bluetoothBusy = false;
+            Refresh();
+        }
+    }
+
+    private async void OpenReceiverClicked(object? sender, RoutedEventArgs args) =>
+        await RunBluetoothActionAsync(Bluetooth.BluetoothTransfer.OpenReceiverAsync, "");
+
+    private async void OpenPairingSettingsClicked(object? sender, RoutedEventArgs args) =>
+        await RunBluetoothActionAsync(Bluetooth.BluetoothTransfer.OpenPairingSettingsAsync, "");
 
     private async Task RunActionAsync(Func<Task> action)
     {
@@ -188,7 +251,7 @@ public partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                ShowActivity($"Couldn’t connect to {address}. Check the host address and local Wi-Fi access, then try again. {ex.Message}");
+                ShowActivity($"Couldn’t connect to {address}. Check local Wi-Fi access or choose Bluetooth above. {ex.Message}");
             }
         });
     }
@@ -222,7 +285,7 @@ public partial class MainWindow : Window
 
     private void DragOver(object? sender, DragEventArgs args)
     {
-        var accept = _peer?.CanSend == true && !_sending && !_working && args.DataTransfer.Contains(DataFormat.File);
+        var accept = CanStartSend && args.DataTransfer.Contains(DataFormat.File);
         args.DragEffects = accept ? DragDropEffects.Copy : DragDropEffects.None;
         DropButton.Classes.Set("dragging", accept);
         args.Handled = true;
@@ -236,7 +299,7 @@ public partial class MainWindow : Window
         {
             if (args.DataTransfer.TryGetFiles() is { } items) await SendSelectionAsync(items);
         }
-        catch (Exception ex) { ShowActivity($"Couldn’t read the dropped files. {ex.Message}"); }
+        catch (Exception ex) { ShowTransferFeedback($"Couldn’t read the dropped files. {ex.Message}"); }
     }
 
     private async void ChooseClicked(object? sender, RoutedEventArgs args)
@@ -245,34 +308,41 @@ public partial class MainWindow : Window
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = $"Send files to {_peer?.PeerName}",
+                Title = UsesBluetooth ? "Send files via Bluetooth" : $"Send files to {_peer?.PeerName}",
                 AllowMultiple = true
             });
             if (files.Count != 0) await SendSelectionAsync(files);
         }
-        catch (Exception ex) { ShowActivity($"Couldn’t select files. {ex.Message}"); }
+        catch (Exception ex) { ShowTransferFeedback($"Couldn’t select files. {ex.Message}"); }
     }
 
     private async Task SendSelectionAsync(IEnumerable<IStorageItem> items)
     {
-        if (_sending || _working || _peer?.CanSend != true) return;
+        if (!CanStartSend) return;
         var paths = new List<string>();
         foreach (var item in items)
         {
             if (item is not IStorageFile || item.TryGetLocalPath() is not { } path)
             {
-                ShowActivity("Choose files from this computer. To send a folder, zip it first.");
+                ShowTransferFeedback("Choose files from this computer. To send a folder, zip it first.");
                 return;
             }
             paths.Add(path);
         }
         if (paths.Count == 0) return;
 
+        if (UsesBluetooth)
+        {
+            string next = OperatingSystem.IsWindows() ? "Bluetooth File Transfer" : "Bluetooth File Exchange";
+            await RunBluetoothActionAsync(() => Bluetooth.BluetoothTransfer.SendAsync(paths), $"Continue in {next}.");
+            return;
+        }
+        var peer = _peer!;
         _sending = true;
         SendProgress.IsVisible = true;
         Refresh();
         ShowActivity("");
-        var peerName = _peer.PeerName;
+        var peerName = peer.PeerName;
         int completed = 0;
         try
         {
@@ -286,7 +356,7 @@ public partial class MainWindow : Window
                 {
                     if (_sending && index == completed) SendProgress.Value = value;
                 });
-                await Task.Run(() => _peer.SendFileAsync(path, progress, _closing.Token));
+                await Task.Run(() => peer.SendFileAsync(path, progress, _closing.Token));
                 completed++;
             }
             if (completed > 1) ShowActivity($"Saved {completed} files to {peerName}’s Downloads.");
